@@ -651,3 +651,93 @@ recent Google TV, Apple TV + Infuse) means the server just serves bytes.
   re-acquirable; your users, watch history and *arr configuration are not.
 - Recyclarr is worth adding later to keep quality profiles in sync with the
   TRaSH guides.
+
+## 9. Moving /data to a new disk
+
+`/data` is mounted by its label, `palimpsest-data`, so the move needs no Nix
+change and no contract change. Format the new disk, copy everything onto it,
+then move the label. Prepared 2026-11-27 for a USB desktop hard drive
+replacing the NVMe partition `nvme0n1p3`.
+
+Plan on about 3 hours of copying while the stack keeps running, then about 30
+minutes of downtime. Every command runs on the server as `frank`, with sudo.
+
+**Two filesystems must never carry the same label.** The new disk uses the
+temporary label `palimpsest-new` until the cutover. If both disks carry
+`palimpsest-data`, which one mounts is undefined.
+
+### 9.1 Prepare the new disk (stack keeps running)
+
+1. Plug in the drive.
+2. Run `lsblk -o NAME,SIZE,TRAN,MODEL,LABEL`.
+3. Find the new drive by its size and model. Call it `/dev/sdX` below.
+4. Do not touch the 1 TB SanDisk SSD. It is `mc-backup`, the Minecraft backups.
+5. Run `sudo wipefs -a /dev/sdX`.
+6. Run `sudo parted /dev/sdX -- mklabel gpt mkpart data ext4 0% 100%`.
+7. Run `sudo mkfs.ext4 -L palimpsest-new -m 1 /dev/sdX1`.
+8. Run `sudo mkdir -p /mnt/newdata`.
+9. Run `sudo mount /dev/disk/by-label/palimpsest-new /mnt/newdata`.
+
+### 9.2 First copy (stack keeps running)
+
+1. Start the copy as a systemd unit, so it survives a dropped SSH session:
+
+   ```
+   sudo systemd-run --unit=data-copy rsync -aHAXx /data/ /mnt/newdata/
+   ```
+
+2. Watch it with `journalctl -fu data-copy` and `df -h /mnt/newdata`.
+3. Wait for `systemctl status data-copy` to show the unit finished.
+
+`-H` keeps hardlinks as hardlinks. Without it, every seeding torrent is stored
+twice. `-x` stays on one filesystem, which skips the `/data/transcode` tmpfs.
+
+### 9.3 Cut over (downtime starts)
+
+1. Check the Jellyfin dashboard. Do not start while anyone is watching.
+2. Run `sudo systemctl stop palimpsest-stack palimpsest-minecraft`.
+3. Run `docker ps`. No stack or Minecraft container must remain.
+4. Run `sudo rsync -aHAXx --delete /data/ /mnt/newdata/`.
+5. Run `sudo umount /mnt/newdata`.
+6. Run `sudo umount /data/transcode /data`.
+7. Run `sudo e2label /dev/nvme0n1p3 palimpsest-old`.
+8. Run `sudo e2label /dev/sdX1 palimpsest-data`.
+9. Run `sudo udevadm trigger && sudo udevadm settle`.
+10. Run `sudo blkid | grep palimpsest`.
+11. Confirm `palimpsest-data` appears once, on `/dev/sdX1`.
+12. Run `sudo systemctl start data.mount data-transcode.mount`.
+13. Run `findmnt /data`. The source must be `/dev/sdX1`.
+14. Run `sudo systemctl start palimpsest-stack palimpsest-minecraft`.
+
+### 9.4 Verify
+
+1. Run `scripts/verify-contract` from `/opt/palimpsest-system`.
+2. Run the in-container hardlink check in the stack repo's NOTES.md.
+3. Play something in Jellyfin.
+4. Reboot with `sudo reboot`.
+5. After the reboot, run `findmnt /data` again. The source must be `/dev/sdX1`.
+
+### 9.5 Roll back
+
+If anything in 9.3 or 9.4 fails, put the old disk back:
+
+1. Run `sudo systemctl stop palimpsest-stack palimpsest-minecraft`.
+2. Run `sudo umount /data/transcode /data`.
+3. Run `sudo e2label /dev/sdX1 palimpsest-new`.
+4. Run `sudo e2label /dev/nvme0n1p3 palimpsest-data`.
+5. Run `sudo udevadm trigger && sudo udevadm settle`.
+6. Run `sudo systemctl start data.mount data-transcode.mount`.
+7. Run `sudo systemctl start palimpsest-stack palimpsest-minecraft`.
+
+Leave `nvme0n1p3` as `palimpsest-old`, untouched, for at least a week. It is
+the rollback until the new disk has proven itself.
+
+### 9.6 What changes after the move
+
+- **A USB fault takes the stack down.** `nofail` lets the box boot, and
+  `RequiresMountsFor=/data` keeps the stack stopped. That is the intended
+  failure mode, not a bug.
+- **The Minecraft world moves to the hard drive** with the rest of `/data`.
+  I suspect chunk loading gets slower on a spinning disk. If players notice
+  lag, the world can move back to the NVMe, but that is a contract change
+  (§2 puts it under `/data`).
