@@ -52,8 +52,10 @@ in
   # files underneath as media:media.
   systemd.tmpfiles.rules = [
     "d ${mcDir} 0775 media media -"
-    "d /data/minecraft 0775 media media -"
-    "d /data/minecraft/server 0775 media media -"
+    # The world lives on the root filesystem, not /data (contract v8). /data is
+    # a USB hard drive, and the game shouldn't stop when that drive does.
+    "d /srv/minecraft 0775 media media -"
+    "d /srv/minecraft/server 0775 media media -"
   ];
 
   # ---------------------------------------------------------------------------
@@ -115,12 +117,12 @@ in
     ];
     wants = [ "network-online.target" ];
 
-    # /mnt/mc-backup is left out on purpose. The game should keep running with
-    # the backup drive unplugged, and the marker check in the backup job
-    # handles a missing drive.
+    # /data and /mnt/mc-backup are both left out on purpose. The world is on
+    # the root filesystem (contract v8), so the game keeps running when either
+    # USB drive is unplugged. The backup job's marker check covers a missing
+    # backup drive.
     unitConfig = {
       RequiresMountsFor = [
-        "/data"
         mcDir
       ];
     }
