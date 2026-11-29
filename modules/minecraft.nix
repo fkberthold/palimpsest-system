@@ -56,31 +56,20 @@ in
     # a USB hard drive, and the game shouldn't stop when that drive does.
     "d /srv/minecraft 0775 media media -"
     "d /srv/minecraft/server 0775 media media -"
+    # Backups live on the /data drive (contract v9), apart from the world.
+    # If /data fails to mount these get created on the root disk, which is
+    # why the backup job also checks for its marker file.
+    "d /data/backups 0775 media media -"
+    "d /data/backups/minecraft 0775 media media -"
   ];
 
   # ---------------------------------------------------------------------------
-  # The backup drive, contract section 2
+  # Backups, contract section 2
   # ---------------------------------------------------------------------------
-  # A separate USB SSD, deliberately outside /data so it can't break the
-  # single-filesystem rule there. `nofail` lets the box boot with the drive
-  # unplugged, and the short device timeout keeps a missing drive from
-  # stalling boot for the default 90 seconds.
-  #
-  # An unmounted /mnt/mc-backup is an empty folder on the root disk. The
-  # backup job checks for the marker file .mc-backup-drive before it writes
-  # anything, which is what keeps restic from filling root in that case.
-  fileSystems."/mnt/mc-backup" = {
-    device = "/dev/disk/by-uuid/b4a177ac-77aa-4613-9251-bbf853b1aecd";
-    fsType = "ext4";
-    options = [
-      "nofail"
-      "x-systemd.device-timeout=10s"
-      "noatime"
-      "nosuid"
-      "nodev"
-      "noexec"
-    ];
-  };
+  # Until v9 the backups had their own USB SSD, mounted here at /mnt/mc-backup.
+  # They now live in /data/backups/minecraft, so there's no mount to declare.
+  # The marker file .mc-backup-drive sits in that folder, and the backup job
+  # refuses to write without it.
 
   # ---------------------------------------------------------------------------
   # Firewall, contract sections 5.1 to 5.3
@@ -117,10 +106,10 @@ in
     ];
     wants = [ "network-online.target" ];
 
-    # /data and /mnt/mc-backup are both left out on purpose. The world is on
-    # the root filesystem (contract v8), so the game keeps running when either
-    # USB drive is unplugged. The backup job's marker check covers a missing
-    # backup drive.
+    # /data is left out on purpose. The world is on the root filesystem
+    # (contract v8), so the game keeps running when the media drive is
+    # unplugged. The backups are on that drive (v9), and the backup job's
+    # marker check covers it being missing.
     unitConfig = {
       RequiresMountsFor = [
         mcDir
