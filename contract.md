@@ -1,6 +1,6 @@
 # palimpsest — Interface Contract
 
-**Version 8, 2026-11-27.** Supersedes v7 entirely. See §8 for what changed and why.
+**Version 9, 2026-11-28.** Supersedes v8 entirely. See §8 for what changed and why.
 
 **This is the source of truth.** Both the NixOS configuration and the container stack are built against it. Neither agent may change a value here; if an agent believes a value is wrong, it stops and tells me. Amendments are made by me, in this file, and handed to both sessions — that is how v2 came to exist.
 
@@ -69,13 +69,13 @@ Containers run as `1500:1500` with supplementary group `303`. Every container in
 | `/opt/palimpsest-stack` | Compose file and per-app config subdirectories | NixOS tmpfiles |
 | `/srv/minecraft/server` | Minecraft world, plugins and server config, on the root filesystem | NixOS tmpfiles |
 | `/opt/palimpsest-minecraft` | Minecraft compose file and scripts | NixOS tmpfiles |
-| `/mnt/mc-backup` | Separate USB drive (ext4, label `mc-backup`) holding the restic repository | NixOS `fileSystems`, by UUID, `nofail` |
+| `/data/backups/minecraft` | Minecraft backups: the restic repository and the drive marker | NixOS tmpfiles (the marker file is created by hand) |
 
 All of the above owned `media:media`, mode `0775`.
 
 **`/srv/minecraft` sits outside `/data` on purpose.** The world is small (about 5 GB in November 2026) and wants the NVMe, while `/data` is moving to a USB hard drive. Keeping it on the root filesystem also means the game doesn't depend on that drive. Nothing hardlinks into it, so the single-filesystem rule doesn't apply.
 
-**`/mnt/mc-backup` sits outside `/data` on purpose.** It's a second disk, and the single-filesystem rule below covers `/data` only. The drive carries a marker file, `.mc-backup-drive`, at its root. The backup job refuses to run without it, because an unmounted `/mnt/mc-backup` is an empty folder on the 100 GB root disk.
+**The Minecraft backups live on the `/data` drive, and the world doesn't.** The world is on the NVMe (`/srv`) and its backups are on the USB hard drive, so losing either disk alone loses nothing. The backup folder carries a marker file, `.mc-backup-drive`. The backup job refuses to run without it. If `/data` fails to mount, tmpfiles can still create `/data/backups/minecraft` on the root disk, and the missing marker is what stops restic writing a new repository there.
 
 **`/data` is a single filesystem and must stay that way.** The automation tools hardlink between `/data/torrents` and `/data/media`; a second mountpoint anywhere inside `/data` breaks that silently. The tmpfs at `/data/transcode` is the sole exception and nothing hardlinks into it.
 
@@ -97,7 +97,7 @@ Containers mount `/data` as `/data` — identical path inside and out. No per-se
 | Unit restart policy, once enabled at boot | `Restart=on-failure`, `RestartSec=30`, `StartLimitIntervalSec=600`, `StartLimitBurst=5` |
 | Enabled at boot | **No, initially.** Ships disabled; I enable it once the stack works. |
 
-**The Minecraft unit is a copy of this one** with two substitutions. Its compose file is `/opt/palimpsest-minecraft/compose.yaml`, and its mount deps are `RequiresMountsFor=/opt/palimpsest-minecraft`. It does not require `/data`. It does not require `/mnt/mc-backup`. The game should run with the backup drive unplugged, and the backup job's marker check covers that case instead.
+**The Minecraft unit is a copy of this one** with two substitutions. Its compose file is `/opt/palimpsest-minecraft/compose.yaml`, and its mount deps are `RequiresMountsFor=/opt/palimpsest-minecraft`. It does not require `/data`, which also holds the backups. The game should run with that drive unplugged, and the backup job's marker check covers that case instead.
 
 The compose file stays outside the Nix store deliberately: it is the thing that changes most often, and requiring a `nixos-rebuild` per tweak would make the iteration loop miserable. It lives in its own git repo.
 
@@ -264,6 +264,13 @@ curl -s https://ipinfo.io/ip     # must differ
 ```
 
 ## 8. Changelog
+
+### v9, 2026-11-28
+
+1. **§2, the Minecraft backups move to `/data/backups/minecraft`.** They were on their own USB drive at `/mnt/mc-backup`. `/data` is now a 16 TB USB hard drive, and the world moved off it in v8, so the backups can sit there without sharing a disk with what they protect. The 1 TB SSD that held them is retired. The marker file and the backup job's check carry over unchanged, only the folder moves.
+2. **§3, the Minecraft unit's note** now names `/data` as the backup location. The unit still doesn't require `/data`.
+
+Amended at my direction, and the agent typed it.
 
 ### v8, 2026-11-27
 
