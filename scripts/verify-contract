@@ -319,7 +319,7 @@ if command -v nft >/dev/null 2>&1; then
       done
       # The inverse assertion: a Docker-published port appearing here means
       # someone has re-added an inert rule, which v3 removed on purpose.
-      if printf '%s' "$lan_tcp" | grep -qE "(\{|[ ,])(5055|6767|7878|8080|8081|8989|9696)(,| |\})"; then
+      if printf '%s' "$lan_tcp" | grep -qE "(\{|[ ,])(5055|6767|7878|8080|8081|8989|9696|11011)(,| |\})"; then
         no "  LAN rule names a Docker-published port — inert, and removed in v3. See contract §5.2."
       else
         ok "  LAN rule names no Docker-published ports (contract v3 §5.2)"
@@ -365,7 +365,7 @@ fi
 
 # Contract v3 §5.2 — a signpost, not a check. Nothing this script can run
 # before the stack exists says anything about Docker-published exposure.
-note "§5.2: Docker-published ports (5055, 6767, 7878, 8080, 8081, 8989, 9696) bypass this firewall entirely — DNAT in PREROUTING never reaches INPUT. They are NOT verified by this script and no rule here governs them."
+note "§5.2: Docker-published ports (5055, 6767, 7878, 8080, 8081, 8989, 9696, 11011) bypass this firewall entirely — DNAT in PREROUTING never reaches INPUT. They are NOT verified by this script and no rule here governs them."
 note "  To verify those, after stack bring-up run the contract §7.2 listener check:  ss -ltnp | awk '\$4 !~ /^\\[/ {print \$4}' | sort -u"
 note "  No Docker-published port may show 0.0.0.0: or *: — every one should be bound to this machine's LAN address only."
 

@@ -25,6 +25,7 @@
 #   8081/tcp      SABnzbd                    LAN only         bind address
 #   8989/tcp      Sonarr                     LAN only         bind address
 #   9696/tcp      Prowlarr                   LAN only         bind address
+#   11011/tcp     Cleanuparr (contract v7)   LAN only         bind address
 #
 #   * 8096 itself stays LAN-only and plaintext. The internet path is 443: TLS
 #     ends at nginx (modules/remote-access.nix), which reaches Jellyfin over
