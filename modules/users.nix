@@ -57,6 +57,8 @@
     # sshd offers publickey only, so there was no way in to copy a key with.)
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINNWBbGHD+rSVTsJpL9vZYqKYqbIbbtYpSP99IL9ih9j fkberthold@gmail.com"
+      # The laptop's WSL side, which deploys Voltline.
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILR9Sug5v/VqFF/u6Fl0Q1qiDlevcb9AmI3SH4ZJBztV laptop-wsl"
     ];
 
     # No password is set here, and that stays true: a password IS a credential,
