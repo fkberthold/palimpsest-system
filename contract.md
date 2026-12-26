@@ -1,6 +1,6 @@
 # palimpsest — Interface Contract
 
-**Version 9, 2026-11-28.** Supersedes v8 entirely. See §8 for what changed and why.
+**Version 10, 2026-12-26.** Supersedes v9 entirely. See §8 for what changed and why.
 
 **This is the source of truth.** Both the NixOS configuration and the container stack are built against it. Neither agent may change a value here; if an agent believes a value is wrong, it stops and tells me. Amendments are made by me, in this file, and handed to both sessions — that is how v2 came to exist.
 
@@ -70,6 +70,7 @@ Containers run as `1500:1500` with supplementary group `303`. Every container in
 | `/srv/minecraft/server` | Minecraft world, plugins and server config, on the root filesystem | NixOS tmpfiles |
 | `/opt/palimpsest-minecraft` | Minecraft compose file and scripts | NixOS tmpfiles |
 | `/data/backups/minecraft` | Minecraft backups: the restic repository and the drive marker | NixOS tmpfiles (the marker file is created by hand) |
+| `/srv/voltline` | The Voltline web page and its last five versions, on the root filesystem | NixOS tmpfiles |
 
 All of the above owned `media:media`, mode `0775`.
 
@@ -181,6 +182,7 @@ v1 through v3 said "nothing is port-forwarded from the router, ever." That was w
 | Port forwarded at the router | **443/tcp** and **25565/tcp** standing. **8443/tcp** only during a break-glass window, deleted after use |
 | Never forwarded | **22**, **8096**, **8765**, **25575**, and every Docker-published port |
 | TLS | Terminated on `palimpsest` by a host-side reverse proxy (nginx + ACME), declarative in `palimpsest-system` |
+| What 443 serves | Two names, told apart by SNI. `vvovv.duckdns.org` is Jellyfin. `voltline.vvovv.duckdns.org` is one static page, with a certificate of its own. Any other name, or none, gets a dropped handshake |
 | Jellyfin's own port | Stays **8096, plaintext, LAN-only**. The proxy reaches it locally; the internet never does. |
 | Stack's obligation | Jellyfin remains host-networked and **must not** be Docker-published |
 
@@ -189,6 +191,8 @@ v1 through v3 said "nothing is port-forwarded from the router, ever." That was w
 **The host firewall fails closed here, deliberately.** A forwarded packet arrives with its original public source address, so it matches no RFC1918 rule and is dropped. Switching on a forward at the router therefore cannot expose this machine by itself — internet exposure additionally requires a deliberate edit to a version-controlled file. That property is to be preserved.
 
 **The Minecraft server is host-networked so this property holds.** Published through Docker, 25565 would bypass the host firewall (§5.2), and a router forward alone would expose it. Host-networked, it needs the forward *and* a committed firewall rule accepting 25565 from any source. All three Minecraft containers share the host's network: the game, the backup job and the panel. That lets the backup job and the panel reach RCON on `127.0.0.1:25575`, which no firewall rule ever opens. The panel binds `BIND_ADDR_LAN:8765` itself and is accepted from RFC1918 only. It controls Docker, so it must never be forwarded.
+
+**Voltline adds no port and no process.** It's a browser game in a single HTML file that nginx hands out from `/srv/voltline`. It has no sign-in, so anyone with the address can play. It gets its own name so that its page can't read what Jellyfin keeps in the browser. The `voltline` repo is the source and copies the file in with `tools/deploy.sh`, so a new version needs no rebuild.
 
 **Break-glass access to Jellyseerr.** Jellyseerr's standing posture is LAN-only. For occasional remote use, nginx serves it TLS-terminated on host-bound 8443 at all times, and the internet reaches that port only while a hand-made router forward exists. The forward is created for the occasion and deleted afterward. 5055 itself stays Docker-published and must never be forwarded: §5.2 gives it no host-firewall layer, so a forward to it would go live in plaintext with nothing on this machine consulted.
 
@@ -264,6 +268,13 @@ curl -s https://ipinfo.io/ip     # must differ
 ```
 
 ## 8. Changelog
+
+### v10, 2026-12-26
+
+1. **§2, `/srv/voltline`** holds the page nginx serves and the versions before it.
+2. **§5.3, 443 serves a second name.** `voltline.vvovv.duckdns.org` is a static page. The router's forwards and the firewall don't change.
+
+Amended at my direction, and the agent typed it.
 
 ### v9, 2026-11-28
 
