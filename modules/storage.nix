@@ -16,7 +16,7 @@
 # The tmpfs at /data/transcode is the sole permitted exception, because nothing
 # ever hardlinks into it.
 # =============================================================================
-{ config, ... }:
+{ config, pkgs, ... }:
 
 let
   # Pulled from the user definitions rather than retyped, so that these two
@@ -154,4 +154,62 @@ in
     # transcode landing in a root-owned hole.
     "d /data/transcode 0775 media media -"
   ];
+
+  # ---------------------------------------------------------------------------
+  # Remount /data after the USB drive drops and comes back
+  # ---------------------------------------------------------------------------
+  # /data is a USB hard drive. On 2026-12-29 a power blip at 04:04 knocked it
+  # off the bus for a few seconds. It came back at once, but nothing remounts a
+  # filesystem on its own, so the media stack stayed down until morning.
+  #
+  # Every 2 minutes this checks: /data not mounted, but the drive present?
+  # Then it starts data.mount, which already runs systemd-fsck in preen mode
+  # first. Preen fixes only what's safe to fix unattended. Anything worse
+  # fails the fsck, so the mount fails, the stack stays down, and a person
+  # looks. This never forces a repair.
+  #
+  # The stack only starts if it's enabled at boot, so a deliberately disabled
+  # stack stays down.
+  #
+  # To unmount /data on purpose (the migration runbook in NOTES.md, say),
+  # create the flag first or this remounts it under you:
+  #
+  #     sudo touch /run/data-reattach.disable
+  #
+  # /run is a tmpfs, so the flag clears on reboot.
+  systemd.services.data-reattach = {
+    description = "Remount /data and restart the media stack after the drive comes back";
+    serviceConfig.Type = "oneshot";
+    path = [ pkgs.coreutils pkgs.util-linux pkgs.systemd ];
+    script = ''
+      if [ -e /run/data-reattach.disable ]; then
+        exit 0
+      fi
+      if mountpoint -q /data; then
+        exit 0
+      fi
+      if [ ! -e /dev/disk/by-label/palimpsest-data ]; then
+        exit 0
+      fi
+      echo "/data is not mounted and the drive is present. Remounting."
+      if ! systemctl start data.mount data-transcode.mount; then
+        echo "Mount failed, likely fsck. Leaving the stack down for a person to look."
+        exit 1
+      fi
+      echo "/data is mounted from $(findmnt -no SOURCE /data)."
+      if systemctl is-enabled -q palimpsest-stack; then
+        # --no-block: gluetun can take up to 5 minutes to come up healthy.
+        systemctl start --no-block palimpsest-stack
+        echo "Started palimpsest-stack."
+      fi
+    '';
+  };
+
+  systemd.timers.data-reattach = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "5min";
+      OnUnitActiveSec = "2min";
+    };
+  };
 }

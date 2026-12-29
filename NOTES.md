@@ -695,19 +695,21 @@ twice. `-x` stays on one filesystem, which skips the `/data/transcode` tmpfs.
 ### 9.3 Cut over (downtime starts)
 
 1. Check the Jellyfin dashboard. Do not start while anyone is watching.
-2. Run `sudo systemctl stop palimpsest-stack palimpsest-minecraft`.
-3. Run `docker ps`. No stack or Minecraft container must remain.
-4. Run `sudo rsync -aHAXx --delete /data/ /mnt/newdata/`.
-5. Run `sudo umount /mnt/newdata`.
-6. Run `sudo umount /data/transcode /data`.
-7. Run `sudo e2label /dev/nvme0n1p3 palimpsest-old`.
-8. Run `sudo e2label /dev/sdX1 palimpsest-data`.
-9. Run `sudo udevadm trigger && sudo udevadm settle`.
-10. Run `sudo blkid | grep palimpsest`.
-11. Confirm `palimpsest-data` appears once, on `/dev/sdX1`.
-12. Run `sudo systemctl start data.mount data-transcode.mount`.
-13. Run `findmnt /data`. The source must be `/dev/sdX1`.
-14. Run `sudo systemctl start palimpsest-stack palimpsest-minecraft`.
+2. Run `sudo touch /run/data-reattach.disable`. It pauses the remount timer for this boot.
+3. Run `sudo systemctl stop palimpsest-stack palimpsest-minecraft`.
+4. Run `docker ps`. No stack or Minecraft container must remain.
+5. Run `sudo rsync -aHAXx --delete /data/ /mnt/newdata/`.
+6. Run `sudo umount /mnt/newdata`.
+7. Run `sudo umount /data/transcode /data`.
+8. Run `sudo e2label /dev/nvme0n1p3 palimpsest-old`.
+9. Run `sudo e2label /dev/sdX1 palimpsest-data`.
+10. Run `sudo udevadm trigger && sudo udevadm settle`.
+11. Run `sudo blkid | grep palimpsest`.
+12. Confirm `palimpsest-data` appears once, on `/dev/sdX1`.
+13. Run `sudo systemctl start data.mount data-transcode.mount`.
+14. Run `findmnt /data`. The source must be `/dev/sdX1`.
+15. Run `sudo systemctl start palimpsest-stack palimpsest-minecraft`.
+16. Run `sudo rm /run/data-reattach.disable`.
 
 ### 9.4 Verify
 
@@ -721,13 +723,15 @@ twice. `-x` stays on one filesystem, which skips the `/data/transcode` tmpfs.
 
 If anything in 9.3 or 9.4 fails, put the old disk back:
 
-1. Run `sudo systemctl stop palimpsest-stack palimpsest-minecraft`.
-2. Run `sudo umount /data/transcode /data`.
-3. Run `sudo e2label /dev/sdX1 palimpsest-new`.
-4. Run `sudo e2label /dev/nvme0n1p3 palimpsest-data`.
-5. Run `sudo udevadm trigger && sudo udevadm settle`.
-6. Run `sudo systemctl start data.mount data-transcode.mount`.
-7. Run `sudo systemctl start palimpsest-stack palimpsest-minecraft`.
+1. Run `sudo touch /run/data-reattach.disable`. It pauses the remount timer for this boot.
+2. Run `sudo systemctl stop palimpsest-stack palimpsest-minecraft`.
+3. Run `sudo umount /data/transcode /data`.
+4. Run `sudo e2label /dev/sdX1 palimpsest-new`.
+5. Run `sudo e2label /dev/nvme0n1p3 palimpsest-data`.
+6. Run `sudo udevadm trigger && sudo udevadm settle`.
+7. Run `sudo systemctl start data.mount data-transcode.mount`.
+8. Run `sudo systemctl start palimpsest-stack palimpsest-minecraft`.
+9. Run `sudo rm /run/data-reattach.disable`.
 
 Leave `nvme0n1p3` as `palimpsest-old`, untouched, for at least a week. It is
 the rollback until the new disk has proven itself.
@@ -741,3 +745,17 @@ the rollback until the new disk has proven itself.
   I suspect chunk loading gets slower on a spinning disk. If players notice
   lag, the world can move back to the NVMe, but that is a contract change
   (§2 puts it under `/data`).
+
+### 9.7 When the drive drops off the bus
+
+`data-reattach.timer` runs every 2 minutes. If `/data` is not mounted but the
+drive is present, it starts `data.mount` and then the media stack. `data.mount`
+runs `systemd-fsck` in preen mode first, which repairs only what is safe to
+repair unattended. If the check fails, the mount fails and the stack stays
+down. Added after a power blip dropped the drive at 04:04 on 2026-12-29.
+
+1. Run `systemctl status data-reattach` to see the last attempt.
+2. Run `journalctl -u data-reattach -u 'systemd-fsck@*' -n 30` for detail.
+3. If fsck failed, run `sudo e2fsck -f /dev/disk/by-label/palimpsest-data`.
+4. Read each problem it reports before you answer its prompt.
+5. After a clean check, run `sudo systemctl start data.mount palimpsest-stack`.
